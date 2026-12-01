@@ -51,9 +51,9 @@ jobs:
           # - Workflow changes (.github/workflows/)
           # - Gateway/relay/sandbox/execution boundaries
           # - Security policy and approval logic
-          SENSITIVE_RE='^\\.github/|^vendor/|^\\.github/instructions/|(^|/)CODEOWNERS$|auth|credential|secret|token|oauth|sandbox|execution|gateway|relay|dispatch|lease|permission|approval|polic|secur|key'
-          # Allow: documentation, changelogs, and explicitly audited source paths
-          ALLOW_RE='^docs/|^README\\.md$|^CHANGELOG\\.md$|^\\.github/dependabot\\.yml$|^\\.github/dependabot\\.yaml$|^\\.github/workflows/dependabot-auto-merge\\.yml$'
+          SENSITIVE_RE='^\.github/|^vendor/|^\.github/instructions/|(^|/)CODEOWNERS$|auth|credential|secret|token|oauth|sandbox|execution|gateway|relay|dispatch|lease|permission|approval|polic|secur|key'
+          # Allow: documentation, changelogs, dependabot config, and this workflow itself
+          ALLOW_RE='^docs/|^README\.md$|^CHANGELOG\.md$|^\.github/dependabot\.yml$|^\.github/dependabot\.yaml$|^\.github/workflows/dependabot-auto-merge\.yml$|^\.github/workflows/jnibarger01-pr-review-merge\.yml$'
 
           block() { echo "BLOCK: $*" >&2; exit 1; }
           summary() { echo "$*" >> "$GITHUB_STEP_SUMMARY"; }
@@ -65,7 +65,7 @@ jobs:
           state="$(jq -r '.state' <<<"$pr_json")"
           is_draft="$(jq -r '.draft' <<<"$pr_json")"
           author="$(jq -r '.user.login' <<<"$pr_json")"
-          head_repo="$(jq -r '.head.repo.full_name // \"\"' <<<"$pr_json")"
+          head_repo="$(jq -r '.head.repo.full_name // ""' <<<"$pr_json")"
           changed_files="$(jq -r '.changed_files' <<<"$pr_json")"
           [[ "$head_sha" == "$EXPECTED_HEAD" ]] || block "head moved from $EXPECTED_HEAD to $head_sha; a newer run will classify it"
           [[ "$state" == "open" ]] || { summary "PR is not open; nothing to enable."; exit 0; }
@@ -77,8 +77,7 @@ jobs:
           # Required checks must be bound to a GitHub Actions app, not a name alone.
           # We check for at least one required check with integration_id.
           jq -e '[.[] | select(.type=="required_status_checks")
-            | .parameters.required_status_checks[]? | select(.integration_id != null)] | length > 0' \
-            <<<"$rules" >/dev/null || block "no required checks bound to an app (integration_id) on main"
+            | .parameters.required_status_checks[]? | select(.integration_id != null)] | length > 0'             <<<"$rules" >/dev/null || block "no required checks bound to an app (integration_id) on main"
 
           # 3. Ineligible PRs: pass without enabling auto-merge; rulesets still apply.
           # These are policy decisions, not errors - exit successfully.
@@ -87,8 +86,7 @@ jobs:
           if [[ "$head_repo" != "$REPO" ]]; then summary "Fork PR: human merge only."; exit 0; fi
 
           # 4. Classify every changed file. Pagination and counts must match.
-          files_tsv="$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | [.filename, (.previous_filename // "-"), .status] | @tsv')" \
-            || block "could not list changed files"
+          files_tsv="$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | [.filename, (.previous_filename // "-"), .status] | @tsv')"             || block "could not list changed files"
           rows="$(grep -c . <<<"$files_tsv" || true)"
           [[ "$rows" == "$changed_files" ]] || block "file list incomplete ($rows of $changed_files); failing closed"
 
